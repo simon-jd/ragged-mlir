@@ -95,6 +95,7 @@ def git(*args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--before-only', action='store_true')
+    parser.add_argument('--before', default=BASE)
     parser.add_argument('--after', default='HEAD')
     parser.add_argument('--worker', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--profile', action='store_true', help=argparse.SUPPRESS)
@@ -103,7 +104,7 @@ def main():
         print(json.dumps(measure(args.worker, args.profile)))
         return
     cases = workload()
-    refs = [BASE]
+    refs = [git('rev-parse', '--verify', args.before + '^{commit}').decode().strip()]
     if not args.before_only:
         refs.append(git('rev-parse', '--verify', args.after + '^{commit}').decode().strip())
     print(json.dumps(dict(revisions=refs, platform=platform.platform(), python=sys.version,
