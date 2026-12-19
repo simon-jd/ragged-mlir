@@ -70,6 +70,10 @@ def features(n: int, b: int, d: int, max_len: int, span: int, element_bytes: int
             elements * math.log2(max(1.0, skew)), last)
 
 
+def _score(coefficients: tuple[float, ...], terms: tuple[float, ...]) -> float:
+    return sum(c * x for c, x in zip(coefficients, terms))
+
+
 @dataclass(frozen=True)
 class CostModel:
     coefficients: dict[str, dict[str, tuple[float, ...]]]
@@ -108,7 +112,7 @@ class CostModel:
         """Predicted microseconds; ``l2_mib`` replaces the calibration GPU's L2 capacity."""
         terms = features(n, b, d, max_len, span, element_bytes, op,
                          self.l2_mib if l2_mib is None else l2_mib, self.version)
-        return sum(c * x for c, x in zip(self.coefficients[family(op)][schedule], terms))
+        return _score(self.coefficients[family(op)][schedule], terms)
 
     def choose(self, op: str, n: int, b: int, d: int, max_len: int | None,
                span: int, element_bytes: int = 4, l2_mib: float | None = None) -> tuple[str, dict[str, Any]]:
@@ -119,10 +123,13 @@ class CostModel:
             return "classified", {"max_len": None, "reason": "no length statistics on the host"}
         if l2_mib is not None and not (isinstance(l2_mib, (int, float)) and l2_mib > 0):
             raise ValueError("l2_mib must be a positive capacity in MiB")
-        classified = self.predict("classified", op, n, b, d, max_len, span, element_bytes, l2_mib)
-        naive = self.predict("naive", op, n, b, d, max_len, span, element_bytes, l2_mib)
+        capacity = self.l2_mib if l2_mib is None else l2_mib
+        terms = features(n, b, d, max_len, span, element_bytes, op, capacity, self.version)
+        schedules = self.coefficients[family(op)]
+        classified = _score(schedules["classified"], terms)
+        naive = _score(schedules["naive"], terms)
         selected = "classified" if classified < naive * (1 - self.margin) else "naive"
-        return selected, {"max_len": max_len, "l2_mib": self.l2_mib if l2_mib is None else l2_mib,
+        return selected, {"max_len": max_len, "l2_mib": capacity,
                           "predicted_us": {"classified": round(classified, 2), "naive": round(naive, 2)}}
 
 

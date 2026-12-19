@@ -137,3 +137,37 @@ def test_naive_selection_requires_a_companion():
     program = host_program(debug=False)
     with pytest.raises(ValidationError, match="companion"):
         program.run(None, None, None, select="naive")
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_shared_terms_match_independent_predictions(version):
+    import math
+    import random
+
+    rng = random.Random(78183)
+    shipped = replace(CostModel.load(), version=version)
+    for i in range(2048):
+        n = rng.randrange(2**26) if i % 19 else 0
+        b = rng.choice([1, 4096, 2**20])
+        d = rng.choice([1, 4, 32, 128, 4096])
+        longest = rng.randint(0, n)
+        op = rng.choice(["max", "sum", "softmax"])
+        capacity = rng.choice([None, 6.0, 72.0, 128.0])
+        span, size = rng.choice([1, 8, 16, 32, 64]), rng.choice([2, 4])
+        terms = features(n, b, d, longest, span, size, op,
+                         shipped.l2_mib if capacity is None else capacity, version)
+        scores = {}
+        for name in ("classified", "naive"):
+            coefficients = shipped.coefficients["softmax" if op == "softmax" else "reduce"][name]
+            scores[name] = sum(c * x for c, x in zip(coefficients, terms))
+            assert shipped.predict(name, op, n, b, d, longest, span, size, capacity) == scores[name]
+        want = "classified" if scores["classified"] < scores["naive"] * (1 - shipped.margin) else "naive"
+        assert shipped.choose(op, n, b, d, longest, span, size, capacity) == (
+            want, {"max_len": longest, "l2_mib": shipped.l2_mib if capacity is None else capacity,
+                   "predicted_us": {name: round(value, 2) for name, value in scores.items()}})
+    # The decision uses unrounded scores even if both display as 1.00.
+    for value in (math.nextafter(1.0, 0.0), 1.0, math.nextafter(1.0, 2.0)):
+        boundary = replace(model([value], [1.0]), version=version)
+        choice, details = boundary.choose("max", 10, 5, 1, 3, 1)
+        assert choice == ("classified" if value < 1.0 else "naive")
+        assert details["predicted_us"] == {"classified": 1.0, "naive": 1.0}
