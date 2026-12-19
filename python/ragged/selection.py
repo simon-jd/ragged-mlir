@@ -36,6 +36,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import math
+from operator import mul
 from pathlib import Path
 from typing import Any
 
@@ -71,7 +72,8 @@ def features(n: int, b: int, d: int, max_len: int, span: int, element_bytes: int
 
 
 def _score(coefficients: tuple[float, ...], terms: tuple[float, ...]) -> float:
-    return sum(c * x for c, x in zip(coefficients, terms))
+    # Preserve product order and Python's float summation (including compensation).
+    return sum(map(mul, coefficients, terms))
 
 
 @dataclass(frozen=True)
