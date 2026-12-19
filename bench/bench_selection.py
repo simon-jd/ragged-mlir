@@ -26,7 +26,7 @@ def digest(values):
 
 
 def workload():
-    from calibrate import shape
+    from bench.calibrate import shape
     rows, shape_free = [], 0
     for path in sorted((ROOT / 'results').rglob('results.json')):
         report = json.loads(path.read_text())
@@ -124,7 +124,7 @@ def main():
             if pair % 2:
                 order.reverse()
             for arm in order:
-                cmd = [sys.executable, __file__, '--worker', folders[arm]]
+                cmd = [sys.executable, '-m', 'bench.bench_selection', '--worker', folders[arm]]
                 if pair < 0:
                     cmd.append('--profile')
                 row = json.loads(subprocess.check_output(cmd, env=dict(os.environ, PYTHONHASHSEED='0')))
